@@ -1,0 +1,20 @@
+{
+  "name": "Google 标签扩展",
+  "description": "替换新标签页，展示更多常用站点快捷方式。",
+  "version": "1.0.4",
+  "manifest_version": 3,
+  "permissions": [
+    "topSites",
+    "storage",
+    "bookmarks"
+  ],
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
+  "icons": {
+    "16": "icons/label-16.png",
+    "32": "icons/label-32.png",
+    "48": "icons/label-48.png",
+    "128": "icons/label-128.png"
+  }
+}

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>常用标签快速访问</title>
+  <link rel="stylesheet" href="newtab.css">
+</head>
+<body>
+  <main class="page-layout">
+    <aside class="page-sidebar page-sidebar-left" aria-label="左侧栏">
+      <div class="sidebar-card">
+        <div class="sidebar-header">
+          <input
+            class="sidebar-title-input"
+            id="sidebar-title-input"
+            type="text"
+            placeholder="空白栏"
+            aria-label="侧边栏标题（可编辑）"
+          >
+          <div class="sidebar-actions" aria-label="侧边栏操作">
+            <button
+              class="sidebar-action-button"
+              id="sidebar-add-button"
+              type="button"
+              title="添加分类"
+            >
+              +
+            </button>
+            <button
+              class="sidebar-action-button sidebar-action-danger"
+              id="sidebar-clear-button"
+              type="button"
+              title="清空侧边栏"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        <div
+          class="sidebar-drop-zone"
+          id="sidebar-drop-zone"
+          role="button"
+          tabindex="0"
+          aria-label="空白接收区域"
+        ></div>
+      </div>
+    </aside>
+
+    <div class="page-content">
+      <section class="tiles" id="tiles" aria-live="polite"></section>
+      <p class="empty-hint" id="empty-hint" hidden>这里暂时没有常用站点，开始浏览吧！</p>
+    </div>
+
+    <aside class="page-sidebar page-sidebar-right" aria-label="右侧栏">
+      <div class="sidebar-card">
+        <div class="sidebar-header">
+          <input
+            class="sidebar-title-input"
+            id="right-sidebar-title-input"
+            type="text"
+            placeholder="右侧栏"
+            aria-label="右侧栏标题（可编辑）"
+          >
+          <div class="sidebar-actions" aria-label="右侧栏操作">
+            <button
+              class="sidebar-action-button"
+              id="right-sidebar-add-button"
+              type="button"
+              title="添加分类"
+            >
+              +
+            </button>
+            <button
+              class="sidebar-action-button sidebar-action-danger"
+              id="right-sidebar-clear-button"
+              type="button"
+              title="清空右侧栏"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        <div
+          class="sidebar-drop-zone"
+          id="right-sidebar-drop-zone"
+          role="button"
+          tabindex="0"
+          aria-label="右侧栏内容"
+        ></div>
+      </div>
+    </aside>
+  </main>
+
+  <template id="tile-template">
+    <div class="tile" data-custom="false">
+      <a class="tile-link">
+        <div class="tile-icon tile-drag-handle" aria-hidden="true">
+          <img class="tile-icon-img" alt="">
+          <span class="tile-icon-fallback"></span>
+        </div>
+      <div class="tile-text">
+        <span class="tile-title"></span>
+        <span class="tile-url"></span>
+      </div>
+      </a>
+      <button
+        class="tile-menu-toggle"
+        type="button"
+        aria-label="打开选项菜单"
+        aria-haspopup="true"
+        aria-expanded="false"
+      >
+        <span aria-hidden="true">⋮</span>
+      </button>
+      <div class="tile-menu" role="menu" hidden>
+        <button class="tile-menu-item" type="button" data-action="edit" role="menuitem">
+          修改快捷方式
+        </button>
+        <button
+          class="tile-menu-item tile-menu-item-remove"
+          type="button"
+          data-action="remove"
+          role="menuitem"
+        >
+          移除
+        </button>
+      </div>
+    </div>
+  </template>
+
+  <template id="blank-template">
+    <div class="tile tile-blank" data-custom="false" data-blank="true">
+      <div class="tile-blank-inner" aria-hidden="true"></div>
+      <button
+        class="tile-menu-toggle"
+        type="button"
+        aria-label="打开选项菜单"
+        aria-haspopup="true"
+        aria-expanded="false"
+      >
+        <span aria-hidden="true">⋮</span>
+      </button>
+      <div class="tile-menu" role="menu" hidden>
+        <button
+          class="tile-menu-item tile-menu-item-remove"
+          type="button"
+          data-action="remove-blank"
+          role="menuitem"
+        >
+          移除空白
+        </button>
+      </div>
+    </div>
+  </template>
+
+  <template id="add-template">
+    <button class="tile tile-add" type="button">
+      <div class="tile-add-icon" aria-hidden="true">+</div>
+      <div class="tile-text">
+        <span class="tile-title">添加常用标签</span>
+        <span class="tile-url">加入自定义站点快捷方式</span>
+      </div>
+    </button>
+  </template>
+
+  <script type="module" src="newtab.js"></script>
+</body>
+</html>
