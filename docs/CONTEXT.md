@@ -56,5 +56,12 @@
   - 从侧边栏拖回主区域（如果该流程存在）
 
 ## 续作启动提示词（固定）
-> 请先阅读 `docs/CONTEXT.md` 和 `AGENTS.md`，总结当前状态，然后按 TODO 继续。
+如果你想快速续作，只发一句：
+> 开工
 
+含义：先阅读 `docs/CONTEXT.md` 和 `AGENTS.md`，然后运行 `git status`、`git log -n 20 --oneline`、`git diff`，总结当前状态并按 TODO 继续。
+
+如果你想保存进度并暂停开发，只发一句：
+> 收工
+
+含义：按 `AGENTS.md` 的“收工”流程：自动更新版本号、打包 `google-label-<version>.zip`，并把当前工作快照保存到 git（如果尚未 `git init`，需要先初始化 git 才能自动保存）。

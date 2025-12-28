@@ -1,0 +1,11 @@
+# 临时调试产物
+.tmp_*
+.tmp_fav/
+
+# 本地打包产物
+google-label-*.zip
+
+# 编辑器/系统备份
+*~
+*.swp
+.DS_Store
