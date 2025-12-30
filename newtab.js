@@ -3105,6 +3105,54 @@ function openAddModal({
     }
   });
 
+  const importBookmarksButton = document.createElement("button");
+  importBookmarksButton.type = "button";
+  importBookmarksButton.className = "add-modal-button";
+  importBookmarksButton.textContent = "导入书签";
+  importBookmarksButton.disabled = !chrome?.bookmarks?.getTree;
+  if (importBookmarksButton.disabled) {
+    importBookmarksButton.title = "当前环境不可用或未授予书签权限。";
+  }
+  importBookmarksButton.addEventListener("click", async () => {
+    const confirmed = window.confirm(
+      `将从书签中导入最多 ${BOOKMARK_IMPORT_LIMIT} 个链接到自定义常用标签（不会覆盖现有）。是否继续？`
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    importBookmarksButton.disabled = true;
+    try {
+      const result = await importBookmarksIntoCustom();
+      if (result.added > 0) {
+        window.alert(`已导入 ${result.added} 个书签。`);
+        closeActiveAddModal();
+        return;
+      }
+
+      switch (result.reason) {
+        case "limit":
+          window.alert("常用标签数量已达上限，无法继续导入。");
+          break;
+        case "duplicate":
+          window.alert("书签已全部存在于常用标签中。");
+          break;
+        case "empty":
+          window.alert("未找到可导入的书签。");
+          break;
+        case "no-context":
+        default:
+          window.alert("暂时无法导入，请稍后重试。");
+          break;
+      }
+    } catch (error) {
+      console.error(error);
+      window.alert("导入失败，请稍后重试。");
+    } finally {
+      importBookmarksButton.disabled = !chrome?.bookmarks?.getTree;
+    }
+  });
+
   const cancelButton = document.createElement("button");
   cancelButton.type = "button";
   cancelButton.className = "add-modal-button";
@@ -3134,6 +3182,7 @@ function openAddModal({
 
   footer.appendChild(importBackupButton);
   footer.appendChild(exportBackupButton);
+  footer.appendChild(importBookmarksButton);
   footer.appendChild(cancelButton);
   footer.appendChild(manualButton);
 

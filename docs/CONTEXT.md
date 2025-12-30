@@ -3,8 +3,8 @@
 ## 目标
 - 做一个 Manifest V3 的 Chrome 扩展，覆盖 `chrome://newtab`，展示更多常用站点（最多 100），支持自定义站点、隐藏/排序、左右侧边栏分组管理，并支持拖拽整理。
 
-## 当前进度（截至 1.0.4）
-- 版本：`manifest.json` 为 `1.0.4`
+## 当前进度（截至 1.0.5）
+- 版本：`manifest.json` 为 `1.0.5`
 - New Tab 页面：`newtab.html` + `newtab.css` + `newtab.js`
 - 已实现/修复：
   - 站点图标：优先使用 `chrome://favicon2`（浏览器本地缓存），并保留网络兜底与字母回退，避免网络不可达时“所有站点图标都一样”。
@@ -41,7 +41,7 @@
 ## 未完成 TODO
 - [x] 增加“导出/导入”数据备份（用于卸载重装后恢复）
 - [x] 把临时调试产物（如 `.tmp_*`、裁剪图等）移出仓库或加入 `.gitignore`
-- [ ] 给“商店素材（Graphic assets）”做一套标准输出（避免上架后图标/裁切与本地预期不一致）
+- [x] 给“商店素材（Graphic assets）”做一套标准输出（避免上架后图标/裁切与本地预期不一致，见 `docs/STORE_ASSETS.md` 与 `store-assets/`）
 
 ## 已知坑
 - Chrome Web Store 更新：提交后需要审核发布；发布后用户端可能有延迟（小时~天），可在 `chrome://extensions/` 开启开发者模式后点“更新”强制检查。

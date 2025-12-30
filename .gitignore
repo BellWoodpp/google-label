@@ -5,6 +5,11 @@
 # 本地打包产物
 google-label-*.zip
 
+# Chrome Web Store 上架素材（避免误提交二进制文件）
+store-assets/*
+!store-assets/README.md
+!store-assets/.gitignore
+
 # 编辑器/系统备份
 *~
 *.swp
