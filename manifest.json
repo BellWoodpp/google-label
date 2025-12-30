@@ -1,7 +1,7 @@
 {
   "name": "Google 标签扩展",
   "description": "替换新标签页，展示更多常用站点快捷方式。",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "manifest_version": 3,
   "permissions": [
     "topSites",

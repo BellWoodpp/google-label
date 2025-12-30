@@ -39,9 +39,9 @@
   - `zip -r google-label-<version>.zip manifest.json newtab.html newtab.css newtab.js README.md label.png label2.png icons`
 
 ## 未完成 TODO
-- 增加“导出/导入”数据备份（用于卸载重装后恢复）
-- 把临时调试产物（如 `.tmp_*`、裁剪图等）移出仓库或加入 `.gitignore`
-- 给“商店素材（Graphic assets）”做一套标准输出（避免上架后图标/裁切与本地预期不一致）
+- [x] 增加“导出/导入”数据备份（用于卸载重装后恢复）
+- [x] 把临时调试产物（如 `.tmp_*`、裁剪图等）移出仓库或加入 `.gitignore`
+- [ ] 给“商店素材（Graphic assets）”做一套标准输出（避免上架后图标/裁切与本地预期不一致）
 
 ## 已知坑
 - Chrome Web Store 更新：提交后需要审核发布；发布后用户端可能有延迟（小时~天），可在 `chrome://extensions/` 开启开发者模式后点“更新”强制检查。

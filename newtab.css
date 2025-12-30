@@ -885,6 +885,7 @@ body {
 .add-modal-footer {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 0.6rem;
   padding: 1rem 1.75rem 1.4rem;
   border-top: 1px solid rgba(27, 45, 92, 0.08);

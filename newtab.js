@@ -16,6 +16,20 @@ const RIGHT_SIDEBAR_TITLE_KEY = "rightSidebarTitle";
 const RIGHT_SIDEBAR_GROUPS_KEY = "rightSidebarGroups";
 const RIGHT_SIDEBAR_ROOT_COLLAPSED_KEY = "rightSidebarRootCollapsed";
 const DAILY_CLICK_COUNTS_KEY = "dailyClickCountsV1";
+const BACKUP_SCHEMA_VERSION = 1;
+const BACKUP_STORAGE_KEYS = [
+  STORAGE_KEY,
+  HIDDEN_KEY,
+  ORDER_KEY,
+  SIDEBAR_KEY,
+  SIDEBAR_TITLE_KEY,
+  SIDEBAR_GROUPS_KEY,
+  SIDEBAR_ROOT_COLLAPSED_KEY,
+  RIGHT_SIDEBAR_TITLE_KEY,
+  RIGHT_SIDEBAR_GROUPS_KEY,
+  RIGHT_SIDEBAR_ROOT_COLLAPSED_KEY,
+  DAILY_CLICK_COUNTS_KEY,
+];
 
 const tilesContainer = document.getElementById("tiles");
 const tileTemplate = document.getElementById("tile-template");
@@ -120,39 +134,118 @@ const storageArea =
   (chrome?.storage && chrome.storage.sync) ||
   (chrome?.storage && chrome.storage.local);
 
+function shouldAcceptExternalUrlDrop(dataTransfer) {
+  if (manualDragSourceId || draggingSidebarItem) {
+    return false;
+  }
+
+  return (
+    dataTransferHasType(dataTransfer, "text/uri-list") ||
+    dataTransferHasType(dataTransfer, "text/plain") ||
+    dataTransferHasType(dataTransfer, "text/html") ||
+    // Extra fallbacks for some drag sources/browsers.
+    dataTransferHasType(dataTransfer, "text/x-moz-url") ||
+    dataTransferHasType(dataTransfer, "DownloadURL")
+  );
+}
+
 if (tilesContainer) {
   tilesContainer.addEventListener("dragover", (event) => {
-    if (!draggingSidebarItem) {
+    if (draggingSidebarItem) {
+      event.preventDefault();
+      try {
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = "move";
+        }
+      } catch (error) {
+        // Ignore
+      }
       return;
     }
+
+    if (!shouldAcceptExternalUrlDrop(event.dataTransfer)) {
+      return;
+    }
+
     event.preventDefault();
+    tilesContainer.classList.add("is-drop-target");
     try {
       if (event.dataTransfer) {
-        event.dataTransfer.dropEffect = "move";
+        event.dataTransfer.dropEffect = "copy";
       }
     } catch (error) {
       // Ignore
     }
   });
 
-  tilesContainer.addEventListener("drop", async (event) => {
-    if (!draggingSidebarItem) {
+  tilesContainer.addEventListener("dragleave", (event) => {
+    if (draggingSidebarItem || manualDragSourceId) {
       return;
     }
+
+    const related = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+    if (related && tilesContainer.contains(related)) {
+      return;
+    }
+
+    tilesContainer.classList.remove("is-drop-target");
+  });
+
+  tilesContainer.addEventListener("drop", async (event) => {
+    if (draggingSidebarItem) {
+      event.preventDefault();
+      event.stopPropagation();
+
+      const payload = draggingSidebarItem;
+      draggingSidebarItem = null;
+      clearMainTileDropTargets();
+      tilesContainer.classList.remove("is-drop-target");
+
+      const targetTile = event.target instanceof Element
+        ? event.target.closest(".tile[data-entry-id]")
+        : null;
+
+      const targetEntryId =
+        targetTile?.dataset?.entryId && targetTile.dataset.entryId !== payload.url
+          ? targetTile.dataset.entryId
+          : null;
+
+      let position = "before";
+      const rect = targetTile?.getBoundingClientRect?.();
+      if (rect && event.clientY > rect.top + rect.height / 2) {
+        position = "after";
+      }
+
+      await moveSidebarItemToMain(payload, {
+        targetEntryId,
+        position,
+        orderOverride: readOrderFromDom(),
+      });
+      return;
+    }
+
+    if (!shouldAcceptExternalUrlDrop(event.dataTransfer)) {
+      return;
+    }
+
+    const droppedUrl = extractHttpUrlFromDataTransfer(event.dataTransfer);
+    if (!droppedUrl) {
+      return;
+    }
+
     event.preventDefault();
     event.stopPropagation();
-
-    const payload = draggingSidebarItem;
-    draggingSidebarItem = null;
-    clearMainTileDropTargets();
     tilesContainer.classList.remove("is-drop-target");
+
+    const normalized = normalizeUrl(droppedUrl);
+    const inferredTitle = extractTitleFromDataTransfer(event.dataTransfer, normalized.href);
 
     const targetTile = event.target instanceof Element
       ? event.target.closest(".tile[data-entry-id]")
       : null;
 
     const targetEntryId =
-      targetTile?.dataset?.entryId && targetTile.dataset.entryId !== payload.url
+      targetTile?.dataset?.entryId && targetTile.dataset.entryId !== normalized.href
         ? targetTile.dataset.entryId
         : null;
 
@@ -162,11 +255,10 @@ if (tilesContainer) {
       position = "after";
     }
 
-    await moveSidebarItemToMain(payload, {
-      targetEntryId,
-      position,
-      orderOverride: readOrderFromDom(),
-    });
+    await dropUrlIntoMain(
+      { url: normalized.href, title: inferredTitle },
+      { targetEntryId, position, orderOverride: readOrderFromDom() }
+    );
   });
 }
 
@@ -260,6 +352,50 @@ function buildGoogleFaviconUrl(hostname, size) {
   )}`;
 }
 
+let chromeFavicon2Supported = null;
+let chromeFavicon2ProbePromise = null;
+
+function probeChromeFavicon2Support() {
+  if (chromeFavicon2Supported === true) {
+    return Promise.resolve(true);
+  }
+  if (chromeFavicon2Supported === false) {
+    return Promise.resolve(false);
+  }
+  if (chromeFavicon2ProbePromise) {
+    return chromeFavicon2ProbePromise;
+  }
+
+  chromeFavicon2ProbePromise = new Promise((resolve) => {
+    const image = new Image();
+    let settled = false;
+
+    const finish = (supported) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      chromeFavicon2Supported = supported === true;
+      chromeFavicon2ProbePromise = null;
+      resolve(chromeFavicon2Supported);
+    };
+
+    image.onload = () => finish(true);
+    image.onerror = () => finish(false);
+
+    try {
+      image.src = buildChromeFaviconUrl("https://www.google.com/", 16);
+    } catch (error) {
+      finish(false);
+      return;
+    }
+
+    window.setTimeout(() => finish(false), 1200);
+  });
+
+  return chromeFavicon2ProbePromise;
+}
+
 function dataTransferHasType(dataTransfer, type) {
   if (!dataTransfer || !type) {
     return false;
@@ -324,7 +460,106 @@ function extractHttpUrlFromDataTransfer(dataTransfer) {
     // Ignore
   }
 
+  try {
+    const mozUrl = dataTransfer.getData("text/x-moz-url");
+    const extracted = extractFirstHttpUrlFromText(mozUrl);
+    if (extracted) {
+      return extracted;
+    }
+  } catch (error) {
+    // Ignore
+  }
+
+  try {
+    const downloadUrl = dataTransfer.getData("DownloadURL");
+    if (typeof downloadUrl === "string" && downloadUrl.trim()) {
+      const parts = downloadUrl.split(":");
+      const maybeUrl = parts.slice(2).join(":");
+      const extracted = extractFirstHttpUrlFromText(maybeUrl);
+      if (extracted) {
+        return extracted;
+      }
+    }
+  } catch (error) {
+    // Ignore
+  }
+
+  try {
+    const html = dataTransfer.getData("text/html");
+    if (typeof html === "string" && html.trim()) {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const href = doc.querySelector("a[href]")?.getAttribute?.("href") || "";
+      const extracted = extractFirstHttpUrlFromText(href);
+      if (extracted) {
+        return extracted;
+      }
+
+      const extractedFromHtml = extractFirstHttpUrlFromText(html);
+      if (extractedFromHtml) {
+        return extractedFromHtml;
+      }
+    }
+  } catch (error) {
+    // Ignore
+  }
+
   return null;
+}
+
+function extractTitleFromDataTransfer(dataTransfer, matchUrl) {
+  if (!dataTransfer) {
+    return "";
+  }
+
+  const normalizedMatchUrl =
+    typeof matchUrl === "string" && matchUrl ? normalizeUrl(matchUrl).href : "";
+
+  try {
+    const html = dataTransfer.getData("text/html");
+    if (typeof html === "string" && html.trim()) {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const anchors = Array.from(doc.querySelectorAll("a[href]"));
+      const matched = normalizedMatchUrl
+        ? anchors.find((anchor) => {
+            const href = typeof anchor.href === "string" ? anchor.href : "";
+            return href && normalizeUrl(href).href === normalizedMatchUrl;
+          })
+        : null;
+      const chosen = matched || anchors[0];
+      const candidate = chosen?.textContent?.trim?.();
+      if (typeof candidate === "string" && candidate) {
+        return candidate;
+      }
+    }
+  } catch (error) {
+    // Ignore
+  }
+
+  try {
+    const plain = dataTransfer.getData("text/plain");
+    if (typeof plain === "string" && plain.trim()) {
+      const lines = plain
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+
+      if (lines.length >= 2) {
+        const urlLineIndex = lines.findIndex(
+          (line) => extractFirstHttpUrlFromText(line) === normalizedMatchUrl
+        );
+        if (urlLineIndex !== -1) {
+          const titleLine = lines.find((_, idx) => idx !== urlLineIndex) || "";
+          if (titleLine) {
+            return titleLine;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    // Ignore
+  }
+
+  return "";
 }
 
 function getTileTitleFromDomByUrl(url) {
@@ -416,6 +651,92 @@ async function dropUrlIntoSidebar(sidebar, { url, title }, { groupId } = {}) {
   }
 }
 
+function insertUrlIntoOrder(order, url, { targetEntryId, position } = {}) {
+  const list = normalizeOrderList(Array.isArray(order) ? order : []);
+
+  let normalizedUrl;
+  try {
+    normalizedUrl = normalizeUrl(url).href;
+  } catch (error) {
+    return list;
+  }
+
+  const output = withUrlRemoved(list, normalizedUrl);
+
+  const normalizedTarget =
+    typeof targetEntryId === "string" && targetEntryId ? targetEntryId : null;
+
+  let insertIndex = output.length;
+  if (normalizedTarget) {
+    const idx = output.indexOf(normalizedTarget);
+    if (idx !== -1) {
+      insertIndex = position === "after" ? idx + 1 : idx;
+    }
+  }
+
+  output.splice(Math.max(0, Math.min(output.length, insertIndex)), 0, normalizedUrl);
+  return output;
+}
+
+async function dropUrlIntoMain({ url, title }, options = {}) {
+  if (!lastRenderContext) {
+    return;
+  }
+
+  let normalizedUrl;
+  try {
+    normalizedUrl = normalizeUrl(url).href;
+  } catch (error) {
+    return;
+  }
+
+  const tileTitle = getTileTitleFromDomByUrl(normalizedUrl);
+  const resolvedTitle = (typeof title === "string" && title.trim())
+    ? title.trim()
+    : tileTitle || normalizeUrl(normalizedUrl).titleFallback;
+
+  isNativeDropInProgress = true;
+  try {
+    const lastCustomSites = Array.isArray(lastRenderContext.customSites)
+      ? lastRenderContext.customSites.slice()
+      : [];
+
+    const alreadyCustom = lastCustomSites.some(
+      (site) => normalizeUrl(site.url).href === normalizedUrl
+    );
+
+    const nextCustomSites = alreadyCustom
+      ? lastCustomSites
+      : [...lastCustomSites, { url: normalizedUrl, title: resolvedTitle }];
+
+    const orderOverride = Array.isArray(options.orderOverride) ? options.orderOverride : null;
+    const baseOrder =
+      orderOverride && orderOverride.length > 0 ? orderOverride : currentTileOrder.slice();
+
+    const nextOrder = insertUrlIntoOrder(baseOrder, normalizedUrl, {
+      targetEntryId: options.targetEntryId,
+      position: options.position,
+    });
+
+    const shouldSaveCustom = !alreadyCustom;
+    const shouldSaveOrder = !arraysEqual(nextOrder, currentTileOrder);
+
+    currentTileOrder = nextOrder;
+    await Promise.all([
+      shouldSaveCustom ? saveCustomSites(nextCustomSites) : null,
+      shouldSaveOrder ? saveTileOrder(nextOrder) : null,
+    ]);
+
+    await renderTiles({
+      topSites: lastRenderContext.topSites,
+      customSites: nextCustomSites,
+      hiddenTopSites: lastRenderContext.hiddenTopSites,
+    });
+  } finally {
+    isNativeDropInProgress = false;
+  }
+}
+
 function setFaviconImage(imgEl, fallbackEl, { pageUrl, hostname, title, size }) {
   if (!imgEl) {
     return;
@@ -425,7 +746,7 @@ function setFaviconImage(imgEl, fallbackEl, { pageUrl, hostname, title, size }) 
   const safePageUrl = String(pageUrl || "").trim();
   const safeHostname = String(hostname || "").trim();
 
-  const chromeFavicon = safePageUrl
+  const chromeFavicon = chromeFavicon2Supported === true && safePageUrl
     ? buildChromeFaviconUrl(safePageUrl, size)
     : "";
   const googleFavicon = safeHostname
@@ -680,6 +1001,189 @@ async function saveDailyClickCountsState(state) {
   return new Promise((resolve) => {
     storageArea.set({ [DAILY_CLICK_COUNTS_KEY]: normalized }, resolve);
   });
+}
+
+function getExtensionVersion() {
+  try {
+    const manifest = chrome?.runtime?.getManifest?.();
+    return typeof manifest?.version === "string" ? manifest.version : "";
+  } catch (error) {
+    return "";
+  }
+}
+
+async function storageGetValues(keys) {
+  if (!storageArea) {
+    return {};
+  }
+
+  return new Promise((resolve) => {
+    storageArea.get(keys, (result) => {
+      resolve(result && typeof result === "object" ? result : {});
+    });
+  });
+}
+
+async function storageRemoveValues(keys) {
+  if (!storageArea || typeof storageArea.remove !== "function") {
+    return;
+  }
+
+  return new Promise((resolve) => {
+    storageArea.remove(keys, resolve);
+  });
+}
+
+async function storageSetValues(values) {
+  if (!storageArea) {
+    return;
+  }
+
+  return new Promise((resolve) => {
+    storageArea.set(values, resolve);
+  });
+}
+
+function buildBackupFilename(exportedAtIso) {
+  const safeTimestamp = String(exportedAtIso || "")
+    .replaceAll(":", "-")
+    .replaceAll(".", "-");
+  return safeTimestamp
+    ? `google-label-backup-${safeTimestamp}.json`
+    : "google-label-backup.json";
+}
+
+function downloadTextFile({ filename, text, mimeType }) {
+  const blob = new Blob([text], {
+    type: mimeType || "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename || "download.json";
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+}
+
+async function exportBackupFile() {
+  if (!storageArea) {
+    window.alert("暂时无法导出备份（storage 不可用）。");
+    return;
+  }
+
+  const exportedAt = new Date().toISOString();
+  const stored = await storageGetValues(BACKUP_STORAGE_KEYS);
+  const data = {};
+  for (const key of BACKUP_STORAGE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(stored, key)) {
+      data[key] = stored[key];
+    }
+  }
+
+  const payload = {
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt,
+    extensionVersion: getExtensionVersion(),
+    data,
+  };
+
+  downloadTextFile({
+    filename: buildBackupFilename(exportedAt),
+    text: JSON.stringify(payload, null, 2),
+    mimeType: "application/json;charset=utf-8",
+  });
+}
+
+function readFileAsText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.readAsText(file);
+  });
+}
+
+async function pickJsonFileText() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "application/json,.json";
+  input.style.display = "none";
+  document.body.appendChild(input);
+
+  try {
+    const file = await new Promise((resolve) => {
+      input.addEventListener(
+        "change",
+        () => resolve(input.files && input.files[0] ? input.files[0] : null),
+        { once: true }
+      );
+      input.click();
+    });
+
+    if (!file) {
+      return null;
+    }
+
+    return await readFileAsText(file);
+  } finally {
+    input.remove();
+  }
+}
+
+function extractBackupData(payload) {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const candidate =
+    payload &&
+    typeof payload === "object" &&
+    "data" in payload &&
+    payload.data &&
+    typeof payload.data === "object"
+      ? payload.data
+      : payload;
+
+  const output = {};
+  for (const key of BACKUP_STORAGE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(candidate, key)) {
+      output[key] = candidate[key];
+    }
+  }
+
+  return Object.keys(output).length > 0 ? output : null;
+}
+
+async function importBackupFromText(text) {
+  if (!storageArea) {
+    window.alert("暂时无法导入备份（storage 不可用）。");
+    return false;
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch (error) {
+    window.alert("备份文件不是合法 JSON。");
+    return false;
+  }
+
+  const data = extractBackupData(payload);
+  if (!data) {
+    window.alert("备份文件内容不符合预期，未找到可恢复的数据。");
+    return false;
+  }
+
+  await storageRemoveValues(BACKUP_STORAGE_KEYS);
+  await storageSetValues(data);
+  return true;
 }
 
 async function ensureDailyClickCountsState() {
@@ -2557,6 +3061,50 @@ function openAddModal({
   footer.className = "add-modal-footer";
   modal.appendChild(footer);
 
+  const importBackupButton = document.createElement("button");
+  importBackupButton.type = "button";
+  importBackupButton.className = "add-modal-button";
+  importBackupButton.textContent = "导入备份";
+  importBackupButton.addEventListener("click", async () => {
+    const confirmed = window.confirm("导入备份会覆盖当前数据，是否继续？");
+    if (!confirmed) {
+      return;
+    }
+
+    importBackupButton.disabled = true;
+    try {
+      const text = await pickJsonFileText();
+      if (!text) {
+        importBackupButton.disabled = false;
+        return;
+      }
+
+      const imported = await importBackupFromText(text);
+      if (imported) {
+        window.alert("备份已导入，即将刷新页面。");
+        window.location.reload();
+      }
+      importBackupButton.disabled = false;
+    } catch (error) {
+      console.error(error);
+      importBackupButton.disabled = false;
+      window.alert("导入失败，请稍后重试。");
+    }
+  });
+
+  const exportBackupButton = document.createElement("button");
+  exportBackupButton.type = "button";
+  exportBackupButton.className = "add-modal-button";
+  exportBackupButton.textContent = "导出备份";
+  exportBackupButton.addEventListener("click", async () => {
+    exportBackupButton.disabled = true;
+    try {
+      await exportBackupFile();
+    } finally {
+      exportBackupButton.disabled = false;
+    }
+  });
+
   const cancelButton = document.createElement("button");
   cancelButton.type = "button";
   cancelButton.className = "add-modal-button";
@@ -2584,6 +3132,8 @@ function openAddModal({
     }
   });
 
+  footer.appendChild(importBackupButton);
+  footer.appendChild(exportBackupButton);
   footer.appendChild(cancelButton);
   footer.appendChild(manualButton);
 
@@ -3783,6 +4333,7 @@ async function init() {
     rightTitle,
     rightGroups,
     storedDailyClicks,
+    _chromeFavicon2Support,
   ] = await Promise.all([
     getTopSites(),
     getCustomSites(),
@@ -3792,6 +4343,7 @@ async function init() {
     getSidebarTitleByKey(rightSidebar.titleKey),
     getSidebarGroupsFor(rightSidebar),
     getDailyClickCountsState(),
+    probeChromeFavicon2Support(),
   ]);
   await getTileOrder();
 
